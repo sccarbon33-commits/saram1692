@@ -1,0 +1,1425 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Salem 1692: Multiplayer (วงเหล้า + กรรมการ AI)</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- PeerJS for Serverless P2P Multiplayer -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <!-- Google Fonts: Kanit -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Kanit', 'sans-serif'] },
+          colors: {
+            obsidian: '#0b0a0e',
+            panel: '#16131c',
+            candle: '#f59e0b',
+            crimson: '#dc2626',
+            constable: '#10b981',
+          },
+          animation: {
+            'flicker': 'flicker 3s infinite alternate',
+            'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+          },
+          keyframes: {
+            flicker: {
+              '0%, 100%': { opacity: '1', filter: 'drop-shadow(0 0 12px rgba(245, 158, 11, 0.5))' },
+              '50%': { opacity: '0.82', filter: 'drop-shadow(0 0 6px rgba(245, 158, 11, 0.25))' },
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      background-color: #0b0a0e;
+      background-image:
+        radial-gradient(circle at 50% 0%, rgba(245, 158, 11, 0.12) 0%, transparent 45%),
+        radial-gradient(circle at 15% 85%, rgba(220, 38, 38, 0.10) 0%, transparent 40%),
+        radial-gradient(circle at 85% 85%, rgba(16, 185, 129, 0.06) 0%, transparent 40%);
+      color: #f4f1ea;
+      font-family: 'Kanit', sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: #120f17; }
+    ::-webkit-scrollbar-thumb { background: #3b3248; border-radius: 9999px; }
+
+    .glass-card {
+      background: rgba(22, 19, 28, 0.90);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(245, 158, 11, 0.20);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, #d97706 0%, #b45309 100%);
+      box-shadow: 0 6px 20px rgba(217, 119, 6, 0.35), inset 0 1px 0 rgba(255,255,255,0.2);
+      transition: all 0.15s ease;
+    }
+    .btn-primary:active { transform: scale(0.97); }
+    .btn-danger {
+      background: linear-gradient(135deg, #dc2626 0%, #991b1b 100%);
+      box-shadow: 0 6px 20px rgba(220, 38, 38, 0.35), inset 0 1px 0 rgba(255,255,255,0.2);
+      transition: all 0.15s ease;
+    }
+    .btn-danger:active { transform: scale(0.97); }
+    .btn-emerald {
+      background: linear-gradient(135deg, #059669 0%, #047857 100%);
+      box-shadow: 0 6px 20px rgba(16, 185, 129, 0.3), inset 0 1px 0 rgba(255,255,255,0.2);
+      transition: all 0.15s ease;
+    }
+    .btn-emerald:active { transform: scale(0.97); }
+    .card-red { background: linear-gradient(145deg, #450a0a, #240606); border-color: #dc2626; }
+    .card-green { background: linear-gradient(145deg, #064e3b, #03261d); border-color: #10b981; }
+    .card-blue { background: linear-gradient(145deg, #1e3a8a, #0f1d45); border-color: #3b82f6; }
+    .card-black { background: linear-gradient(145deg, #18181b, #09090b); border-color: #a1a1aa; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-start px-3 py-4">
+
+  <div id="app" class="w-full max-w-lg mx-auto flex flex-col gap-3 pb-16">
+
+    <!-- Header -->
+    <header class="text-center pt-1 pb-1 relative">
+      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 text-[11px] font-medium tracking-wider mb-1 animate-flicker">
+        <span>🕯️</span> วงเหล้า EDITION • MULTIPLAYER P2P + กรรมการ AI
+      </div>
+      <h1 class="text-3xl font-extrabold tracking-tight text-transparent bg-clip-text bg-gradient-to-b from-amber-200 via-amber-400 to-amber-600">
+        SALEM 1692
+      </h1>
+      <!-- Connection Status Pill -->
+      <div class="mt-1.5 flex items-center justify-center gap-2 text-xs">
+        <span id="conn-badge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-medium">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+          <span id="conn-text">พร้อมใช้งาน</span>
+        </span>
+        <span id="header-room-code" class="hidden px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-300 font-bold tracking-widest">
+          ห้อง: ----
+        </span>
+      </div>
+    </header>
+
+    <!-- ========================================== -->
+    <!-- SCREEN 1: HOME (สร้างห้อง / เข้าร่วม)        -->
+    <!-- ========================================== -->
+    <section id="screen-home" class="flex flex-col gap-4 mt-2">
+      <div class="glass-card rounded-3xl p-5 flex flex-col gap-4">
+        <div>
+          <label class="block text-xs font-bold text-amber-300 mb-1.5">👤 ชื่อเล่นของคุณ (แสดงในวง)</label>
+          <input id="input-player-name" type="text" maxlength="16" placeholder="เช่น เอก, บอส, แพรว..."
+            class="w-full bg-zinc-900 border border-zinc-700 focus:border-amber-500 rounded-2xl px-4 py-3.5 text-base text-white outline-none transition" />
+        </div>
+
+        <button id="btn-create-room" onclick="createRoom()" class="btn-primary w-full py-4 rounded-2xl text-lg font-extrabold text-white flex items-center justify-center gap-2">
+          <span>👑</span> สร้างห้องใหม่ (Host)
+        </button>
+
+        <div class="flex items-center gap-3 my-1">
+          <div class="h-px bg-zinc-800 flex-1"></div>
+          <span class="text-xs text-zinc-400">หรือเข้าร่วมห้องเพื่อน</span>
+          <div class="h-px bg-zinc-800 flex-1"></div>
+        </div>
+
+        <div class="flex gap-2">
+          <input id="input-room-code" type="text" maxlength="4" placeholder="รหัส 4 หลัก"
+            oninput="this.value = this.value.toUpperCase().replace(/[^A-Z0-9]/g,'')"
+            class="flex-1 bg-zinc-900 border border-zinc-700 focus:border-emerald-500 rounded-2xl px-4 py-3.5 text-center text-lg font-extrabold tracking-[0.25em] text-white uppercase outline-none" />
+          <button id="btn-join-room" onclick="joinRoom()" class="btn-emerald px-6 rounded-2xl text-base font-extrabold text-white">
+            เข้าร่วม
+          </button>
+        </div>
+
+        <p id="home-error" class="hidden text-xs text-red-400 bg-red-950/50 border border-red-800/60 rounded-xl px-3 py-2 text-center"></p>
+      </div>
+
+      <!-- AI Voice Test Card -->
+      <div class="glass-card rounded-3xl p-4 flex items-center justify-between gap-3">
+        <div>
+          <div class="text-sm font-bold text-amber-300 flex items-center gap-1.5">
+            <span>🎙️</span> เสียงกรรมการ AI ภาษาไทย
+          </div>
+          <div id="voice-status-home" class="text-[11px] text-zinc-400 mt-0.5">
+            กดทดสอบเพื่อปลดล็อกเสียงบนมือถือ (iOS/Android)
+          </div>
+        </div>
+        <button onclick="testAIVoice()" class="btn-emerald px-4 py-2.5 rounded-2xl text-xs font-bold text-white whitespace-nowrap">
+          🔊 ทดสอบเสียง
+        </button>
+      </div>
+    </section>
+
+    <!-- ========================================== -->
+    <!-- SCREEN 2: LOBBY (ห้องรอผู้เล่น)              -->
+    <!-- ========================================== -->
+    <section id="screen-lobby" class="hidden flex-col gap-4 mt-1">
+      <div class="glass-card rounded-3xl p-5 text-center">
+        <div class="text-xs text-zinc-400 mb-1">รหัสห้องสำหรับบอกเพื่อน</div>
+        <div id="lobby-room-code" class="text-5xl font-extrabold tracking-[0.25em] text-amber-400 my-2 select-all">----</div>
+        <button onclick="copyRoomCode()" class="text-xs bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-amber-200 px-3.5 py-1.5 rounded-full font-medium active:scale-95">
+          📋 คัดลอกรหัสห้อง
+        </button>
+      </div>
+
+      <div class="glass-card rounded-3xl p-4">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-base font-bold text-amber-300">👥 ผู้เล่นในห้อง (<span id="lobby-player-count">0</span>/12)</h2>
+          <span id="lobby-role-badge" class="text-[11px] px-2.5 py-0.5 rounded-full bg-zinc-800 text-zinc-300">รอหัวหน้าห้อง</span>
+        </div>
+        <div id="lobby-players-list" class="grid grid-cols-2 gap-2"></div>
+      </div>
+
+      <!-- Host Controls -->
+      <div id="lobby-host-controls" class="hidden glass-card rounded-3xl p-4 flex-col gap-3">
+        <div class="flex items-center justify-between">
+          <div>
+            <div class="text-sm font-bold text-amber-300">🍻 โหมดวงเหล้า</div>
+            <div class="text-[11px] text-zinc-400">แสดงบทลงโทษขำๆ เมื่อโดนจับได้หรือจบเกม</div>
+          </div>
+          <label class="relative inline-flex items-center cursor-pointer">
+            <input id="toggle-drinking" type="checkbox" checked class="sr-only peer" onchange="hostToggleDrinking(this.checked)">
+            <div class="w-11 h-6 bg-zinc-700 rounded-full peer peer-checked:bg-amber-500 after:content-[''] after:absolute after:top-0.5 after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-5"></div>
+          </label>
+        </div>
+
+        <button onclick="hostStartGame()" class="btn-primary w-full py-4 rounded-2xl text-lg font-extrabold text-white">
+          🔥 เริ่มเกม & แจกการ์ดไต่สวน (5 ใบ/คน)
+        </button>
+        <p class="text-[11px] text-zinc-400 text-center">
+          * เล่นจริงแนะนำ 4–12 คน (หรือกดเริ่มได้เลยแม้มี 1–3 คนเพื่อทดสอบระบบ)
+        </p>
+      </div>
+
+      <button onclick="leaveRoom()" class="text-xs text-zinc-500 hover:text-zinc-300 underline text-center py-2">
+        ← ออกจากห้อง
+      </button>
+    </section>
+
+    <!-- ========================================== -->
+    <!-- SCREEN 3: GAME TABLE (หน้าจอเล่นเกมจริง)     -->
+    <!-- ========================================== -->
+    <section id="screen-game" class="hidden flex-col gap-3">
+
+      <!-- Top Status Bar -->
+      <div class="glass-card rounded-2xl p-3 flex items-center justify-between border-amber-500/30">
+        <div>
+          <div id="turn-banner" class="text-xs font-bold text-amber-300">กำลังโหลด...</div>
+          <div class="text-[11px] text-zinc-400">
+            กองจั่ว: <span id="deck-count" class="text-white font-bold">0</span> ใบ •
+            กองทิ้ง: <span id="discard-count" class="text-zinc-300 font-bold">0</span> ใบ •
+            วันที่ <span id="game-day" class="text-white font-bold">1</span>
+          </div>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button onclick="openLogModal()" class="px-2.5 py-1.5 rounded-xl bg-zinc-800 border border-zinc-700 text-xs font-bold text-zinc-200">
+            📜 Log
+          </button>
+          <button onclick="toggleSecretTryals()" class="px-2.5 py-1.5 rounded-xl bg-amber-500/20 border border-amber-500/40 text-xs font-bold text-amber-300">
+            👁️ ไต่สวน (5)
+          </button>
+        </div>
+      </div>
+
+      <!-- Secret Tryal Cards Drawer (ซ่อน/แสดง) -->
+      <div id="my-tryal-drawer" class="hidden glass-card rounded-2xl p-3 border-red-500/40">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-bold text-amber-300">🃏 การ์ดไต่สวน (5 ใบ) ของคุณ — ห้ามให้เพื่อนเห็น!</span>
+          <button onclick="toggleSecretTryals()" class="text-[11px] text-zinc-400">ซ่อน</button>
+        </div>
+        <div id="my-tryal-cards" class="grid grid-cols-5 gap-1.5"></div>
+      </div>
+
+      <!-- Night Phase Panel (แสดงเฉพาะตอนกลางคืน) -->
+      <div id="night-panel" class="hidden glass-card rounded-3xl p-4 border-2 border-indigo-500/60 bg-gradient-to-b from-[#131024] to-[#09080f] text-center flex-col gap-3">
+        <div class="text-xs font-bold text-indigo-300 bg-indigo-500/15 border border-indigo-500/40 px-3 py-1 rounded-full self-center">
+          🌙 โหมดกลางคืน (รัตติกาล)
+        </div>
+        <div id="night-phase-icon" class="text-5xl animate-pulse-slow">👁️‍🗨️</div>
+        <h2 id="night-phase-title" class="text-xl font-extrabold text-amber-200">ทุกคนหลับตาลง...</h2>
+        <p id="night-phase-desc" class="text-xs text-zinc-300 leading-relaxed"></p>
+
+        <!-- Night Interactive Area (สำหรับแม่มด / นายอำเภอ) -->
+        <div id="night-action-area" class="hidden flex-col gap-2 mt-1">
+          <div id="night-action-prompt" class="text-xs font-bold text-amber-300"></div>
+          <div id="night-targets-grid" class="grid grid-cols-2 gap-2"></div>
+        </div>
+
+        <!-- Host Night Controls -->
+        <div id="night-host-controls" class="hidden grid-cols-2 gap-2 pt-2 border-t border-zinc-800">
+          <button onclick="hostNextNightStep()" class="btn-primary py-2.5 rounded-xl text-xs font-bold text-white">
+            ⏭️ ขั้นตอนถัดไป
+          </button>
+          <button onclick="hostResolveMorning()" class="btn-emerald py-2.5 rounded-xl text-xs font-bold text-white">
+            🌅 ประมวลผลรุ่งเช้า
+          </button>
+        </div>
+      </div>
+
+      <!-- Morning / Event Alert Banner -->
+      <div id="event-banner" class="hidden rounded-2xl p-3 border text-xs leading-relaxed flex items-start gap-2.5">
+        <span id="event-banner-icon" class="text-xl">📢</span>
+        <div id="event-banner-text" class="flex-1"></div>
+      </div>
+
+      <!-- Players Table -->
+      <div class="flex flex-col gap-2">
+        <div class="flex items-center justify-between px-1">
+          <h3 class="text-xs font-bold text-zinc-400 uppercase tracking-wider">ผู้เล่นในวง (ครบ 7 แต้ม = เปิดไต่สวน)</h3>
+          <button id="btn-host-sim-night" onclick="hostTriggerNight()" class="hidden text-[11px] px-2.5 py-1 rounded-full bg-indigo-500/20 border border-indigo-500/40 text-indigo-300 font-bold">
+            🌙 เข้าโหมดกลางคืน
+          </button>
+        </div>
+        <div id="table-players-list" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
+      </div>
+
+      <!-- My Turn Controls & Multi-Card Hand -->
+      <div class="glass-card rounded-3xl p-3.5 mt-1 border-amber-500/40 flex flex-col gap-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <div class="text-xs font-bold text-amber-300">
+            ✋ การ์ดบนมือ (<span id="my-hand-count">0</span>) • เลือกแล้ว: <span id="selected-cards-count" class="text-emerald-400">0</span>
+          </div>
+          <button id="btn-draw-cards" onclick="actionDrawTwo()" class="btn-emerald px-3 py-2 rounded-xl text-xs font-extrabold text-white disabled:opacity-40 disabled:pointer-events-none">
+            📥 จั่ว 2 ใบ & จบตา
+          </button>
+        </div>
+
+        <div id="my-hand-list" class="flex gap-2 overflow-x-auto pb-2 min-h-[120px] items-stretch"></div>
+
+        <!-- Multi-Card Selection Action Bar -->
+        <div id="multi-select-bar" class="hidden items-center justify-between gap-2 pt-2 border-t border-zinc-800">
+          <button onclick="clearSelectedCards()" class="px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 text-xs font-bold text-zinc-200">
+            ✕ ยกเลิกที่เลือก
+          </button>
+          <button onclick="openMultiTargetModal()" class="btn-primary flex-1 py-2.5 px-3 rounded-xl text-xs font-extrabold text-white">
+            ⚡ เลือกเป้าหมาย & ลงการ์ด (<span id="btn-selected-count">0</span> ใบ)
+          </button>
+        </div>
+
+        <p id="my-hand-hint" class="text-[11px] text-zinc-400 text-center">
+          แตะการ์ดข้อกล่าวหา (แดง) หรือการ์ด Action (เขียว/น้ำเงิน) ได้หลายใบ แล้วกดยืนยันลงการ์ด
+        </p>
+      </div>
+    </section>
+
+    <!-- ========================================== -->
+    <!-- SCREEN 4: VICTORY (สรุปผลแพ้ชนะ)            -->
+    <!-- ========================================== -->
+    <section id="screen-victory" class="hidden flex-col gap-4 mt-2">
+      <div class="glass-card rounded-3xl p-6 text-center flex flex-col items-center gap-3">
+        <div id="victory-icon" class="text-7xl">🏆</div>
+        <h2 id="victory-title" class="text-3xl font-extrabold text-amber-300">จบเกม!</h2>
+        <p id="victory-subtitle" class="text-sm text-zinc-300"></p>
+        <div id="victory-drink-box" class="w-full rounded-2xl p-3.5 bg-amber-500/15 border border-amber-500/40 text-amber-200 text-sm font-bold"></div>
+        <div id="victory-roles-list" class="w-full flex flex-col gap-2 text-left mt-2"></div>
+        <button id="btn-play-again" onclick="hostStartGame()" class="hidden btn-primary w-full py-4 rounded-2xl text-lg font-extrabold text-white mt-2">
+          🔄 เล่นรอบใหม่ (ห้องเดิม)
+        </button>
+        <button onclick="leaveRoom()" class="w-full py-3 rounded-2xl text-sm font-semibold bg-zinc-800 border border-zinc-700 text-zinc-300">
+          กลับหน้าแรก
+        </button>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- MODAL: Select Target for Multi-Card Play -->
+  <div id="modal-target" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="glass-card w-full max-w-sm rounded-3xl p-5 border-amber-500/50">
+      <h3 class="text-lg font-extrabold text-amber-300 mb-1">⚡ ยืนยันการลงการ์ด</h3>
+      <p class="text-xs text-zinc-300 mb-2" id="modal-selected-summary"></p>
+      <div class="text-xs font-bold text-zinc-400 mb-2">เลือกเป้าหมายที่จะลงการ์ดชุดนี้:</div>
+      <div id="modal-targets-list" class="grid grid-cols-2 gap-2 mb-4"></div>
+      <button onclick="closeTargetModal()" class="w-full py-2.5 rounded-xl bg-zinc-800 text-zinc-300 text-sm font-bold border border-zinc-700">
+        ยกเลิก
+      </button>
+    </div>
+  </div>
+
+  <!-- MODAL: Victim Chooses Which of Their 5 Tryal Cards to Flip -->
+  <div id="modal-choose-tryal" class="hidden fixed inset-0 z-50 bg-black/90 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="glass-card w-full max-w-sm rounded-3xl p-5 border-red-500/60 text-center">
+      <div class="text-4xl mb-1">⚖️</div>
+      <h3 class="text-lg font-extrabold text-red-400 mb-1">ข้อกล่าวหาครบ 7 แต้ม!</h3>
+      <p class="text-xs text-zinc-200 mb-4" id="choose-tryal-reason">
+        คุณถูกกล่าวหาครบ 7 แต้ม กรุณาเลือกการ์ดไต่สวนที่คว่ำอยู่ 1 ใบเพื่อเปิด!
+      </p>
+      <div id="choose-tryal-slots" class="grid grid-cols-5 gap-2 mb-4"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: Game Log -->
+  <div id="modal-log" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="glass-card w-full max-w-sm rounded-3xl p-5 border-zinc-700 flex flex-col max-h-[75vh]">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-base font-extrabold text-amber-300">📜 บันทึกเหตุการณ์ในเกม</h3>
+        <button onclick="closeLogModal()" class="text-zinc-400 text-sm font-bold">✕</button>
+      </div>
+      <div id="log-entries" class="flex-1 overflow-y-auto space-y-2 text-xs text-zinc-200 pr-1"></div>
+    </div>
+  </div>
+
+  <!-- ========================================== -->
+  <!-- JAVASCRIPT: PEERJS + GAME ENGINE           -->
+  <!-- ========================================== -->
+  <script>
+    const TRYAL_COUNT_PER_PLAYER = 5;
+
+    // ---------- CARD DEFINITIONS (Salem 1692 Rules) ----------
+    const CARD_DEFS = {
+      // RED: Accusations
+      accusation: { name: 'ข้อกล่าวหา', color: 'red', icon: '👉', points: 1, desc: 'ลงใส่เป้าหมาย (+1 แต้มกล่าวหา)' },
+      evidence:   { name: 'หลักฐาน',   color: 'red', icon: '📜', points: 3, desc: 'ลงใส่เป้าหมาย (+3 แต้มกล่าวหา)' },
+      witness:    { name: 'พยาน',      color: 'red', icon: '👁️', points: 7, desc: 'ลงใส่เป้าหมาย (+7 แต้ม! เปิดไต่สวนทันที)' },
+      // GREEN: Actions
+      alibi:      { name: 'ข้อแก้ต่าง', color: 'green', icon: '🛡️', desc: 'ลบข้อกล่าวหา 3 แต้มให้ใครก็ได้' },
+      robbery:    { name: 'ปล้น',       color: 'green', icon: '💰', desc: 'สุ่มขโมยการ์ดบนมือเป้าหมาย 1 ใบ' },
+      arson:      { name: 'วางเพลิง',   color: 'green', icon: '🔥', desc: 'บังคับเป้าหมายทิ้งการ์ดบนมือทั้งหมด' },
+      stocks:     { name: 'ขื่อคา',     color: 'green', icon: '⛓️', desc: 'เป้าหมายถูกข้ามตาในรอบถัดไป' },
+      curse:      { name: 'คำสาป',      color: 'green', icon: '☠️', desc: 'ลบการ์ดสีน้ำเงินทั้งหมดหน้าเป้าหมาย' },
+      scapegoat:  { name: 'แพะรับบาป',  color: 'green', icon: '🐐', desc: 'ย้ายข้อกล่าวหาทั้งหมดของคุณไปให้เป้าหมาย' },
+      // BLUE: Persistent
+      asylum:     { name: 'ที่หลบภัย',  color: 'blue', icon: '🏚️', desc: 'ติดตั้งหน้าตัว: ป้องกันถูกฆ่าตอนกลางคืน' },
+      piety:      { name: 'พลังศรัทธา', color: 'blue', icon: '✝️', desc: 'ติดตั้งหน้าตัว: ป้องกันการ์ดสีแดง (กล่าวหา)' },
+      matchmaker: { name: 'แม่สื่อ',     color: 'blue', icon: '💘', desc: 'ติดตั้งหน้าตัว: ผูกชะตากับผู้อื่น (ตายตามกัน)' },
+      blackcat:   { name: 'แมวดำ',      color: 'blue', icon: '🐈‍⬛', desc: 'ติดตั้งหน้าเป้าหมาย: โดนเปิดไต่สวนเมื่อเจอการ์ดเจตนาร้าย' },
+      // BLACK: Events
+      conspiracy: { name: 'เจตนาร้าย', color: 'black', icon: '🗡️', desc: 'อีเวนต์: คนที่ถือแมวดำต้องเปิดไต่สวนทันที!' },
+      night:      { name: 'รัตติกาล',   color: 'black', icon: '🌙', desc: 'อีเวนต์: เข้าสู่โหมดกลางคืนทันที!' },
+    };
+
+    // ---------- PEERJS & CLIENT STATE ----------
+    let peer = null;
+    let hostConn = null;
+    let clientConns = {};
+    let isHost = false;
+    let myPeerId = null;
+    let myName = '';
+    let roomCode = '';
+    let selectedCardIndices = [];
+    let showSecretTryals = false;
+    let lastNarratedBannerText = '';
+
+    // Host Master State (Single Source of Truth)
+    let gameState = null;
+
+    // ---------- AUDIO & AI VOICE (Web Speech API) ----------
+    function speakThai(text) {
+      if (!('speechSynthesis' in window) || !text) return;
+      try {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = 'th-TH';
+        u.rate = 0.96;
+        u.pitch = 0.88;
+        const voices = window.speechSynthesis.getVoices();
+        const th = voices.find(v => v.lang.toLowerCase().includes('th'));
+        if (th) u.voice = th;
+        window.speechSynthesis.speak(u);
+      } catch (e) { console.warn('TTS error:', e); }
+    }
+
+    function testAIVoice() {
+      speakThai('สวัสดีครับ ผมคือกรรมการเอไอ พร้อมพาทุกคนล่าแม่มดในวงเหล้าคืนนี้แล้วครับ');
+      const el = document.getElementById('voice-status-home');
+      if (el) el.innerHTML = '<span class="text-emerald-400 font-bold">✅ ปลดล็อกเสียงกรรมการ AI แล้ว!</span>';
+    }
+
+    // ---------- UI HELPERS ----------
+    function setConnStatus(text, color = 'emerald') {
+      const badge = document.getElementById('conn-badge');
+      const txt = document.getElementById('conn-text');
+      txt.textContent = text;
+      const map = {
+        emerald: 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300',
+        amber: 'bg-amber-500/15 border-amber-500/40 text-amber-300',
+        red: 'bg-red-500/15 border-red-500/40 text-red-300',
+      };
+      badge.className = `inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border font-medium ${map[color] || map.emerald}`;
+    }
+
+    function showScreen(id) {
+      ['screen-home', 'screen-lobby', 'screen-game', 'screen-victory'].forEach(s => {
+        const el = document.getElementById(s);
+        el.classList.add('hidden');
+        el.classList.remove('flex');
+      });
+      const target = document.getElementById(id);
+      target.classList.remove('hidden');
+      target.classList.add('flex');
+    }
+
+    function showHomeError(msg) {
+      const el = document.getElementById('home-error');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+    }
+
+    function randomCode() {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      let out = '';
+      for (let i = 0; i < 4; i++) out += chars[Math.floor(Math.random() * chars.length)];
+      return out;
+    }
+
+    function copyRoomCode() {
+      const el = document.createElement('textarea');
+      el.value = roomCode;
+      document.body.appendChild(el);
+      el.select();
+      document.execCommand('copy');
+      document.body.removeChild(el);
+      alertBox(`คัดลอกรหัสห้อง ${roomCode} แล้ว!`);
+    }
+
+    function alertBox(msg) {
+      const b = document.getElementById('event-banner');
+      const t = document.getElementById('event-banner-text');
+      const i = document.getElementById('event-banner-icon');
+      if (b && t && i && !document.getElementById('screen-game').classList.contains('hidden')) {
+        i.textContent = 'ℹ️';
+        t.textContent = msg;
+        b.className = 'rounded-2xl p-3 border border-amber-500/40 bg-amber-950/40 text-amber-200 text-xs leading-relaxed flex items-start gap-2.5';
+        b.classList.remove('hidden');
+      } else {
+        showHomeError(msg);
+      }
+    }
+
+    // ---------- PEERJS: HOST CREATE ROOM ----------
+    function createRoom() {
+      const nameInput = document.getElementById('input-player-name').value.trim();
+      myName = nameInput || 'หัวหน้าห้อง';
+      roomCode = randomCode();
+      const hostPeerId = `salem1692-${roomCode}`;
+      isHost = true;
+
+      document.getElementById('home-error').classList.add('hidden');
+      setConnStatus('กำลังเปิดห้อง...', 'amber');
+
+      try {
+        if (peer) peer.destroy();
+        peer = new Peer(hostPeerId);
+
+        peer.on('open', (id) => {
+          myPeerId = id;
+          setConnStatus('เชื่อมต่อแล้ว (Host)', 'emerald');
+          document.getElementById('header-room-code').textContent = `ห้อง: ${roomCode}`;
+          document.getElementById('header-room-code').classList.remove('hidden');
+
+          gameState = {
+            roomCode,
+            phase: 'lobby', // lobby | day | night | victory
+            day: 1,
+            drinkingMode: true,
+            players: [{
+              id: myPeerId, name: myName, isHost: true, alive: true,
+              tryals: [], hand: [], accusations: 0, blues: [], skipped: false
+            }],
+            deck: [],
+            discard: [],
+            turnIndex: 0,
+            pendingTrial: null, // { targetId, reason, count }
+            nightStep: 0,
+            nightWitchTarget: null,
+            nightConstableSave: null,
+            lastBanner: null,
+            winner: null,
+            logs: [`👑 ${myName} สร้างห้อง ${roomCode}`]
+          };
+
+          renderFromState();
+          showScreen('screen-lobby');
+        });
+
+        peer.on('connection', (conn) => {
+          conn.on('data', (msg) => handleClientMessage(conn, msg));
+          conn.on('close', () => {
+            delete clientConns[conn.peer];
+            if (gameState && gameState.phase === 'lobby') {
+              gameState.players = gameState.players.filter(p => p.id !== conn.peer);
+              broadcastState();
+            }
+          });
+        });
+
+        peer.on('error', (err) => {
+          console.error('Peer error:', err);
+          setConnStatus('เชื่อมต่อผิดพลาด', 'red');
+          showHomeError(`ไม่สามารถเปิดห้องได้ (${err.type}) ลองกดสร้างใหม่อีกครั้ง`);
+        });
+      } catch (e) {
+        setConnStatus('ผิดพลาด', 'red');
+        showHomeError('PeerJS ยังโหลดไม่เสร็จ กรุณารอสักครู่แล้วลองใหม่');
+      }
+    }
+
+    // ---------- PEERJS: CLIENT JOIN ROOM ----------
+    function joinRoom() {
+      const nameInput = document.getElementById('input-player-name').value.trim();
+      const codeInput = document.getElementById('input-room-code').value.trim().toUpperCase();
+      if (!nameInput) return showHomeError('กรุณาใส่ชื่อเล่นก่อนเข้าร่วมห้องครับ');
+      if (codeInput.length !== 4) return showHomeError('กรุณาใส่รหัสห้อง 4 หลักให้ครบครับ');
+
+      myName = nameInput;
+      roomCode = codeInput;
+      isHost = false;
+      document.getElementById('home-error').classList.add('hidden');
+      setConnStatus('กำลังเข้าร่วมห้อง...', 'amber');
+
+      try {
+        if (peer) peer.destroy();
+        peer = new Peer();
+
+        peer.on('open', (id) => {
+          myPeerId = id;
+          const targetPeerId = `salem1692-${roomCode}`;
+          hostConn = peer.connect(targetPeerId, { reliable: true });
+
+          hostConn.on('open', () => {
+            setConnStatus('เชื่อมต่อแล้ว', 'emerald');
+            document.getElementById('header-room-code').textContent = `ห้อง: ${roomCode}`;
+            document.getElementById('header-room-code').classList.remove('hidden');
+            hostConn.send({ type: 'JOIN', id: myPeerId, name: myName });
+          });
+
+          hostConn.on('data', (msg) => {
+            if (msg.type === 'STATE_UPDATE') {
+              gameState = msg.state;
+              renderFromState();
+            } else if (msg.type === 'ERROR') {
+              showHomeError(msg.message);
+            }
+          });
+
+          hostConn.on('close', () => {
+            setConnStatus('หลุดจากห้อง', 'red');
+            alertBox('การเชื่อมต่อกับหัวหน้าห้องหลุดไป');
+          });
+        });
+
+        peer.on('error', (err) => {
+          console.error('Client Peer error:', err);
+          setConnStatus('ไม่พบห้อง', 'red');
+          showHomeError(`ไม่พบห้อง ${roomCode} หรือหัวหน้าห้องปิดหน้าเว็บไปแล้ว`);
+        });
+      } catch (e) {
+        setConnStatus('ผิดพลาด', 'red');
+        showHomeError('ไม่สามารถเชื่อมต่อได้ กรุณาลองใหม่');
+      }
+    }
+
+    function leaveRoom() {
+      if (peer) { peer.destroy(); peer = null; }
+      hostConn = null;
+      clientConns = {};
+      gameState = null;
+      selectedCardIndices = [];
+      document.getElementById('header-room-code').classList.add('hidden');
+      setConnStatus('พร้อมใช้งาน', 'emerald');
+      showScreen('screen-home');
+    }
+
+    // ---------- HOST: BROADCAST & HANDLE ACTIONS ----------
+    function broadcastState() {
+      if (!isHost || !gameState) return;
+      Object.values(clientConns).forEach(conn => {
+        if (conn.open) conn.send({ type: 'STATE_UPDATE', state: gameState });
+      });
+      renderFromState();
+    }
+
+    function sendAction(actionPayload) {
+      if (isHost) {
+        processAction(myPeerId, actionPayload);
+      } else if (hostConn && hostConn.open) {
+        hostConn.send({ type: 'ACTION', id: myPeerId, payload: actionPayload });
+      }
+    }
+
+    function handleClientMessage(conn, msg) {
+      if (msg.type === 'JOIN') {
+        clientConns[conn.peer] = conn;
+        if (gameState.phase !== 'lobby') {
+          conn.send({ type: 'ERROR', message: 'เกมเริ่มไปแล้วครับ' });
+          return;
+        }
+        if (gameState.players.length >= 12) {
+          conn.send({ type: 'ERROR', message: 'ห้องเต็มแล้ว (สูงสุด 12 คน)' });
+          return;
+        }
+        const exists = gameState.players.find(p => p.id === msg.id);
+        if (!exists) {
+          gameState.players.push({
+            id: msg.id, name: msg.name, isHost: false, alive: true,
+            tryals: [], hand: [], accusations: 0, blues: [], skipped: false
+          });
+          addLog(`👤 ${msg.name} เข้าร่วมห้อง`);
+        }
+        broadcastState();
+      } else if (msg.type === 'ACTION') {
+        processAction(msg.id, msg.payload);
+      }
+    }
+
+    function addLog(text) {
+      if (!gameState) return;
+      const time = new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+      gameState.logs.unshift(`[${time}] ${text}`);
+      if (gameState.logs.length > 80) gameState.logs.pop();
+    }
+
+    // ---------- GAME DECK & RESHUFFLE ----------
+    function buildDeck() {
+      const deck = [];
+      const push = (type, count) => { for (let i = 0; i < count; i++) deck.push(type); };
+      push('accusation', 16);
+      push('evidence', 8);
+      push('witness', 3);
+      push('alibi', 4);
+      push('robbery', 4);
+      push('arson', 3);
+      push('stocks', 3);
+      push('curse', 2);
+      push('scapegoat', 2);
+      push('asylum', 2);
+      push('piety', 2);
+      push('matchmaker', 2);
+      push('blackcat', 1);
+      push('conspiracy', 2);
+      push('night', 2);
+      return shuffleArray(deck);
+    }
+
+    function shuffleArray(arr) {
+      const a = [...arr];
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    }
+
+    function drawOneCardFromDeck() {
+      if (gameState.deck.length === 0) {
+        if (gameState.discard.length > 0) {
+          gameState.deck = shuffleArray(gameState.discard);
+          gameState.discard = [];
+          addLog('♻️ กองจั่วหมด! สับกองทิ้งกลับมาเป็นกองจั่วใหม่แล้ว');
+        } else {
+          gameState.deck = buildDeck();
+          addLog('♻️ สร้างสำรับการ์ดใหม่เข้ากองจั่ว');
+        }
+      }
+      return gameState.deck.pop();
+    }
+
+    function hostToggleDrinking(val) {
+      if (!isHost || !gameState) return;
+      gameState.drinkingMode = val;
+      broadcastState();
+    }
+
+    function hostStartGame() {
+      if (!isHost || !gameState) return;
+      const n = gameState.players.length;
+      const numWitches = n <= 2 ? 1 : (n <= 6 ? 1 : (n <= 9 ? 2 : 3));
+      const totalTryalSlots = n * TRYAL_COUNT_PER_PLAYER;
+      const tryalPool = [];
+
+      for (let i = 0; i < numWitches; i++) tryalPool.push({ role: 'witch', revealed: false });
+      if (n >= 2) tryalPool.push({ role: 'constable', revealed: false });
+      while (tryalPool.length < totalTryalSlots) tryalPool.push({ role: 'villager', revealed: false });
+
+      const shuffledTryals = shuffleArray(tryalPool);
+
+      gameState.deck = buildDeck();
+      gameState.discard = [];
+      gameState.day = 1;
+      gameState.phase = 'day';
+      gameState.turnIndex = 0;
+      gameState.winner = null;
+      gameState.pendingTrial = null;
+      gameState.nightStep = 0;
+      gameState.nightWitchTarget = null;
+      gameState.nightConstableSave = null;
+
+      gameState.players.forEach((p, idx) => {
+        p.alive = true;
+        p.accusations = 0;
+        p.blues = [];
+        p.skipped = false;
+        p.tryals = shuffledTryals.slice(idx * TRYAL_COUNT_PER_PLAYER, (idx + 1) * TRYAL_COUNT_PER_PLAYER);
+        p.hand = [];
+        for (let k = 0; k < 4; k++) {
+          const c = drawOneCardFromDeck();
+          if (c && c !== 'night' && c !== 'conspiracy') {
+            p.hand.push(c);
+          } else if (c) {
+            gameState.discard.push(c);
+            k--;
+          }
+        }
+      });
+
+      const introText =
+        'เริ่มเกมซาเลม 1692 แล้วครับ! ทุกคนได้รับการ์ดไต่สวนคนละ 5 ใบแทนชีวิต ในตาของคุณให้เลือกจั่วการ์ด 2 ใบ หรือเลือกการ์ดข้อกล่าวหาและการ์ดแอ็กชันหลายใบแล้วกดยืนยันลงการ์ดครับ ' +
+        'เมื่อใครโดนข้อกล่าวหาครบ 7 แต้ม ผู้เล่นคนนั้นจะเลือกการ์ดไต่สวนเพื่อเปิดเอง และเมื่อจั่วเจอการ์ดรัตติกาลจะเข้าสู่โหมดกลางคืนครับ';
+
+      gameState.lastBanner = {
+        icon: '🎙️',
+        text: 'เริ่มเกม! แจกการ์ดไต่สวนคนละ 5 ใบ — กรรมการ AI กำลังอธิบายวิธีเล่น',
+        tone: 'amber',
+        narrate: introText
+      };
+
+      addLog(`🎮 เริ่มเกมใหม่ (${n} คน) — แจกการ์ดไต่สวนคนละ ${TRYAL_COUNT_PER_PLAYER} ใบ`);
+      speakThai(introText);
+      broadcastState();
+    }
+
+    // ---------- PROCESS PLAYER ACTIONS (HOST) ----------
+    function processAction(playerId, payload) {
+      if (!isHost || !gameState) return;
+      const actor = gameState.players.find(p => p.id === playerId);
+      if (!actor || !actor.alive) return;
+
+      // 1. Target chooses which of their 5 Tryal cards to flip
+      if (payload.kind === 'CHOOSE_TRYAL') {
+        if (!gameState.pendingTrial || gameState.pendingTrial.targetId !== playerId) return;
+        const slotIdx = payload.slotIndex;
+        const card = actor.tryals[slotIdx];
+        if (!card || card.revealed) return;
+
+        card.revealed = true;
+        const reason = gameState.pendingTrial.reason;
+        gameState.pendingTrial = null;
+
+        const remainingHidden = actor.tryals.filter(t => !t.revealed).length;
+        if (remainingHidden === 0) {
+          actor.alive = false;
+        }
+
+        if (card.role === 'witch') {
+          const drink = gameState.drinkingMode ? ' 🥃 บทลงโทษ: ดื่ม 1 ช็อต!' : '';
+          addLog(`⚖️ ${actor.name} เปิดไต่สวนใบที่ ${slotIdx + 1} (${reason}) -> เจอ "แม่มด"!`);
+          gameState.lastBanner = {
+            icon: '🧙‍♀️',
+            text: `${actor.name} เปิดไต่สวนใบที่ ${slotIdx + 1} เจอ "แม่มด"!${drink}`,
+            tone: 'red',
+            narrate: `${actor.name} เปิดการ์ดไต่สวนเจอแม่มดครับ!`
+          };
+        } else {
+          const rName = card.role === 'constable' ? 'นายอำเภอ' : 'ชาวบ้าน';
+          const drink = gameState.drinkingMode ? ' 🍺 บทลงโทษ: คนลงการ์ดดื่ม 1 อึก!' : '';
+          addLog(`⚖️ ${actor.name} เปิดไต่สวนใบที่ ${slotIdx + 1} (${reason}) -> เป็น "${rName}"`);
+          gameState.lastBanner = {
+            icon: '🧑‍🌾',
+            text: `${actor.name} เปิดไต่สวนใบที่ ${slotIdx + 1} เป็น "${rName}"${drink}`,
+            tone: 'amber',
+            narrate: `${actor.name} เปิดการ์ดไต่สวนเป็น${rName}ครับ`
+          };
+        }
+
+        if (!checkVictory()) {
+          advanceTurn();
+        }
+        broadcastState();
+        return;
+      }
+
+      // Block normal day actions if waiting for a Tryal card choice
+      if (gameState.pendingTrial) return;
+
+      // 2. Draw 2 cards & end turn
+      if (payload.kind === 'DRAW_TWO' && gameState.phase === 'day') {
+        if (gameState.players[gameState.turnIndex].id !== playerId) return;
+        let triggeredNight = false;
+        let conspiracyTriggered = false;
+
+        for (let i = 0; i < 2; i++) {
+          const c = drawOneCardFromDeck();
+          if (!c) break;
+
+          if (c === 'night') {
+            gameState.discard.push(c);
+            addLog(`🌙 ${actor.name} จั่วได้การ์ด "รัตติกาล"! เข้าโหมดกลางคืนทันที`);
+            gameState.lastBanner = {
+              icon: '🌙',
+              text: `${actor.name} จั่วได้การ์ด "รัตติกาล"! เข้าสู่ค่ำคืนทันที`,
+              tone: 'indigo',
+              narrate: `${actor.name} จั่วได้การ์ดรัตติกาล เข้าสู่โหมดกลางคืนครับ`
+            };
+            triggeredNight = true;
+            break;
+          } else if (c === 'conspiracy') {
+            gameState.discard.push(c);
+            conspiracyTriggered = true;
+            addLog(`🗡️ ${actor.name} จั่วได้การ์ด "เจตนาร้าย"!`);
+            const catHolder = gameState.players.find(p => p.alive && p.blues.includes('blackcat'));
+            if (catHolder) {
+              catHolder.blues = catHolder.blues.filter(b => b !== 'blackcat');
+              const nextAlive = getNextAlivePlayer(catHolder.id);
+              if (nextAlive) nextAlive.blues.push('blackcat');
+              const hasHidden = catHolder.tryals.some(t => !t.revealed);
+              if (hasHidden) {
+                gameState.pendingTrial = { targetId: catHolder.id, reason: 'เจตนาร้าย (คนถือแมวดำ)' };
+                gameState.lastBanner = {
+                  icon: '🐈‍⬛',
+                  text: `เจตนาร้าย! ${catHolder.name} ถือแมวดำ ต้องเลือกเปิดไต่สวน 1 ใบ!`,
+                  tone: 'red',
+                  narrate: `การ์ดเจตนาร้ายทำงาน ${catHolder.name} ที่ถือแมวดำต้องเลือกเปิดการ์ดไต่สวนครับ`
+                };
+              }
+            } else {
+              gameState.lastBanner = {
+                icon: '🗡️',
+                text: `${actor.name} จั่วได้ "เจตนาร้าย" (ยังไม่มีใครถือแมวดำ)`,
+                tone: 'amber'
+              };
+            }
+          } else {
+            actor.hand.push(c);
+          }
+        }
+
+        if (triggeredNight) {
+          hostTriggerNight();
+          return;
+        }
+
+        if (!conspiracyTriggered) {
+          addLog(`📥 ${actor.name} จั่วการ์ด 2 ใบแล้วจบตา`);
+        }
+
+        if (!gameState.pendingTrial && !checkVictory()) {
+          advanceTurn();
+        }
+        broadcastState();
+        return;
+      }
+
+      // 3. Play multiple selected cards (Red Accusation / Green Action / Blue Persistent) & end turn
+      if (payload.kind === 'PLAY_MULTI_CARDS' && gameState.phase === 'day') {
+        if (gameState.players[gameState.turnIndex].id !== playerId) return;
+        const indices = [...new Set(payload.cardIndices || [])].sort((a, b) => b - a);
+        const target = gameState.players.find(p => p.id === payload.targetId);
+        if (indices.length === 0 || !target || !target.alive) return;
+
+        const chosenCards = [];
+        for (const idx of indices) {
+          if (idx >= 0 && idx < actor.hand.length) {
+            chosenCards.push(actor.hand[idx]);
+          }
+        }
+        if (chosenCards.length === 0) return;
+
+        // Remove from hand (indices sorted descending)
+        for (const idx of indices) {
+          actor.hand.splice(idx, 1);
+        }
+
+        let addedPoints = 0;
+        const playedNames = [];
+
+        for (const cardType of chosenCards.reverse()) {
+          const def = CARD_DEFS[cardType];
+          playedNames.push(def.name);
+          gameState.discard.push(cardType);
+
+          if (def.color === 'red') {
+            if (target.blues.includes('piety')) {
+              addLog(`✝️ ${target.name} ใช้พลังศรัทธากันการ์ด ${def.name}`);
+            } else {
+              target.accusations += def.points;
+              addedPoints += def.points;
+            }
+          } else if (cardType === 'alibi') {
+            target.accusations = Math.max(0, target.accusations - 3);
+          } else if (cardType === 'robbery') {
+            if (target.hand.length > 0) {
+              const ri = Math.floor(Math.random() * target.hand.length);
+              const stolen = target.hand.splice(ri, 1)[0];
+              actor.hand.push(stolen);
+            }
+          } else if (cardType === 'arson') {
+            while (target.hand.length > 0) {
+              gameState.discard.push(target.hand.pop());
+            }
+          } else if (cardType === 'stocks') {
+            target.skipped = true;
+          } else if (cardType === 'curse') {
+            while (target.blues.length > 0) {
+              gameState.discard.push(target.blues.pop());
+            }
+          } else if (cardType === 'scapegoat') {
+            target.accusations += actor.accusations;
+            addedPoints += actor.accusations;
+            actor.accusations = 0;
+          } else if (def.color === 'blue') {
+            if (!target.blues.includes(cardType)) target.blues.push(cardType);
+          }
+        }
+
+        addLog(`🃏 ${actor.name} ลงการ์ด [${playedNames.join(', ')}] ใส่ ${target.name} (ข้อกล่าวหารวม ${target.accusations}/7)`);
+
+        if (target.accusations >= 7) {
+          target.accusations = 0;
+          const hasHidden = target.tryals.some(t => !t.revealed);
+          if (hasHidden) {
+            gameState.pendingTrial = {
+              targetId: target.id,
+              reason: `ข้อกล่าวหาครบ 7 แต้ม (ลงการ์ด ${playedNames.join(', ')})`
+            };
+            gameState.lastBanner = {
+              icon: '⚖️',
+              text: `${target.name} โดนข้อกล่าวหาครบ 7 แต้ม! รอ ${target.name} เลือกเปิดการ์ดไต่สวน`,
+              tone: 'red',
+              narrate: `${target.name} โดนข้อกล่าวหาครบ 7 แต้มแล้ว กรุณาเลือกการ์ดไต่สวนที่จะเปิดครับ`
+            };
+            broadcastState();
+            return;
+          }
+        }
+
+        gameState.lastBanner = {
+          icon: '⚡',
+          text: `${actor.name} ลง [${playedNames.join(', ')}] ใส่ ${target.name}${addedPoints > 0 ? ` (+${addedPoints} แต้ม -> รวม ${target.accusations}/7)` : ''}`,
+          tone: addedPoints > 0 ? 'red' : 'amber'
+        };
+
+        if (!checkVictory()) {
+          advanceTurn();
+        }
+        broadcastState();
+        return;
+      }
+
+      // 4. Night picks
+      if (payload.kind === 'NIGHT_WITCH_PICK' && gameState.phase === 'night') {
+        const isWitch = actor.tryals.some(t => t.role === 'witch');
+        if (!isWitch) return;
+        gameState.nightWitchTarget = payload.targetId;
+        broadcastState();
+      } else if (payload.kind === 'NIGHT_CONSTABLE_PICK' && gameState.phase === 'night') {
+        const isConstable = actor.tryals.some(t => t.role === 'constable');
+        if (!isConstable) return;
+        gameState.nightConstableSave = payload.targetId;
+        broadcastState();
+      }
+    }
+
+    function getNextAlivePlayer(currentId) {
+      const len = gameState.players.length;
+      const startIdx = gameState.players.findIndex(p => p.id === currentId);
+      if (startIdx < 0) return null;
+      for (let i = 1; i <= len; i++) {
+        const p = gameState.players[(startIdx + i) % len];
+        if (p.alive) return p;
+      }
+      return null;
+    }
+
+    function advanceTurn() {
+      const len = gameState.players.length;
+      for (let i = 1; i <= len; i++) {
+        const nextIdx = (gameState.turnIndex + i) % len;
+        const p = gameState.players[nextIdx];
+        if (p.alive) {
+          if (p.skipped) {
+            p.skipped = false;
+            addLog(`⛓️ ${p.name} ถูกข้ามตาจากขื่อคา`);
+            continue;
+          }
+          gameState.turnIndex = nextIdx;
+          return;
+        }
+      }
+    }
+
+    // ---------- NIGHT PHASE (HOST AI SCRIPT) ----------
+    const NIGHT_SCRIPTS = [
+      { icon: '👁️‍🗨️', title: 'ทุกคนหลับตาลง...', desc: 'ค่ำคืนนี้มาถึงแล้ว... ขอให้ทุกคนหลับตาลงครับ' },
+      { icon: '🧙‍♀️', title: 'แม่มดลืมตาเลือกเหยื่อ', desc: 'แม่มด... ลืมตาขึ้นมาเลือกคนที่ต้องการสังหารคืนนี้ได้เลยครับ' },
+      { icon: '🤫', title: 'แม่มดหลับตาลง...', desc: 'แม่มดเลือกเสร็จแล้ว... ขอให้แม่มดหลับตาลงครับ' },
+      { icon: '🔨', title: 'นายอำเภอลืมตาปกป้อง', desc: 'นายอำเภอ... ลืมตาขึ้นมาเลือกคนที่ต้องการปกป้องด้วยค้อนครับ' },
+      { icon: '🌅', title: 'นายอำเภอหลับตาลง...', desc: 'นายอำเภอหลับตาลงครับ... กำลังเตรียมเข้าสู่รุ่งเช้า' },
+    ];
+
+    function hostTriggerNight() {
+      if (!isHost || !gameState) return;
+      selectedCardIndices = [];
+      gameState.phase = 'night';
+      gameState.nightStep = 0;
+      gameState.nightWitchTarget = null;
+      gameState.nightConstableSave = null;
+      gameState.pendingTrial = null;
+      addLog(`🌙 เข้าสู่กลางคืน คืนที่ ${gameState.day}`);
+      speakThai(NIGHT_SCRIPTS[0].desc);
+      broadcastState();
+    }
+
+    function hostNextNightStep() {
+      if (!isHost || !gameState || gameState.phase !== 'night') return;
+      if (gameState.nightStep < NIGHT_SCRIPTS.length - 1) {
+        gameState.nightStep++;
+        speakThai(NIGHT_SCRIPTS[gameState.nightStep].desc);
+        broadcastState();
+      } else {
+        hostResolveMorning();
+      }
+    }
+
+    function hostResolveMorning() {
+      if (!isHost || !gameState || gameState.phase !== 'night') return;
+      const wId = gameState.nightWitchTarget;
+      const cId = gameState.nightConstableSave;
+      let msg = 'รุ่งเช้าแล้วครับ ทุกคนลืมตาขึ้นได้ครับ! ';
+
+      if (wId) {
+        const victim = gameState.players.find(p => p.id === wId);
+        if (wId === cId) {
+          msg += `เมื่อคืนนายอำเภอปกป้อง ${victim.name} ไว้ได้ ไม่มีใครตายครับ!`;
+          gameState.lastBanner = { icon: '🔨', text: `นายอำเภอปกป้อง ${victim.name} ไว้ได้ทัน!`, tone: 'emerald' };
+          addLog(`🌅 เช้าวันที่ ${gameState.day + 1}: นายอำเภอเซฟ ${victim.name} ไว้ได้`);
+        } else if (victim && victim.blues.includes('asylum')) {
+          msg += `${victim.name} หลบอยู่ในที่หลบภัย รอดชีวิตหวุดหวิดครับ!`;
+          gameState.lastBanner = { icon: '🏚️', text: `${victim.name} รอดตายเพราะการ์ดที่หลบภัย!`, tone: 'emerald' };
+          addLog(`🌅 เช้าวันที่ ${gameState.day + 1}: ${victim.name} รอดจากที่หลบภัย`);
+        } else if (victim) {
+          victim.alive = false;
+          const drink = gameState.drinkingMode ? ' (จิบปลอบใจ 2 อึก)' : '';
+          msg += `น่าเสียดาย เมื่อคืน ${victim.name} ถูกแม่มดสังหารครับ`;
+          gameState.lastBanner = { icon: '💀', text: `เมื่อคืน ${victim.name} ถูกแม่มดสังหาร!${drink}`, tone: 'red' };
+          addLog(`💀 เช้าวันที่ ${gameState.day + 1}: ${victim.name} ถูกแม่มดสังหาร`);
+
+          // Matchmaker chain death
+          if (victim.blues.includes('matchmaker')) {
+            const partner = gameState.players.find(p => p.alive && p.id !== victim.id && p.blues.includes('matchmaker'));
+            if (partner) {
+              partner.alive = false;
+              msg += ` และ ${partner.name} ตายตามเพราะแม่สื่อครับ`;
+              gameState.lastBanner.text += ` และ ${partner.name} ตายตามจากแม่สื่อ!`;
+              addLog(`💘 ${partner.name} ตายตาม ${victim.name} จากการ์ดแม่สื่อ`);
+            }
+          }
+        }
+      } else {
+        msg += 'เช้านี้ไม่มีใครเสียชีวิตครับ!';
+        gameState.lastBanner = { icon: '🌅', text: 'เช้านี้ทุกคนอยู่กันครบ ไม่มีผู้เสียชีวิต', tone: 'amber' };
+      }
+
+      speakThai(msg);
+      gameState.day++;
+      gameState.phase = 'day';
+      if (!checkVictory()) advanceTurn();
+      broadcastState();
+    }
+
+    function checkVictory() {
+      if (gameState.players.length < 2) return false;
+      const aliveWitches = gameState.players.filter(p => p.alive && p.tryals.some(t => t.role === 'witch')).length;
+      const aliveGood = gameState.players.filter(p => p.alive && !p.tryals.some(t => t.role === 'witch')).length;
+      if (aliveWitches === 0) {
+        gameState.phase = 'victory';
+        gameState.winner = 'villagers';
+        addLog('🏆 จบเกม! ฝ่ายชาวบ้านชนะ');
+        speakThai('จบเกมแล้วครับ ฝ่ายชาวบ้านชนะ! แม่มดทุกคนหมดแก้วครับ');
+        return true;
+      }
+      if (aliveWitches >= aliveGood) {
+        gameState.phase = 'victory';
+        gameState.winner = 'witches';
+        addLog('🧙‍♀️ จบเกม! ฝ่ายแม่มดชนะ');
+        speakThai('จบเกมแล้วครับ ฝ่ายแม่มดชนะ! ชาวบ้านทุกคนหมดแก้วครับ');
+        return true;
+      }
+      return false;
+    }
+
+    // ---------- RENDER UI FROM STATE ----------
+    function renderFromState() {
+      if (!gameState) return;
+      const me = gameState.players.find(p => p.id === myPeerId);
+
+      if (gameState.phase === 'lobby') {
+        showScreen('screen-lobby');
+        document.getElementById('lobby-room-code').textContent = gameState.roomCode;
+        document.getElementById('lobby-player-count').textContent = gameState.players.length;
+        document.getElementById('lobby-role-badge').textContent = isHost ? 'คุณคือหัวหน้าห้อง (Host)' : 'รอหัวหน้าห้องเริ่มเกม';
+        const list = document.getElementById('lobby-players-list');
+        list.innerHTML = gameState.players.map(p => `
+          <div class="bg-zinc-900 border border-zinc-800 rounded-2xl px-3 py-2.5 flex items-center gap-2">
+            <span class="text-base">${p.isHost ? '👑' : '👤'}</span>
+            <span class="text-sm font-bold text-white truncate">${p.name}</span>
+          </div>
+        `).join('');
+        const hc = document.getElementById('lobby-host-controls');
+        hc.classList.toggle('hidden', !isHost);
+        hc.classList.toggle('flex', isHost);
+        return;
+      }
+
+      if (gameState.phase === 'victory') {
+        showScreen('screen-victory');
+        const isV = gameState.winner === 'villagers';
+        document.getElementById('victory-icon').textContent = isV ? '🏆' : '🧙‍♀️👑';
+        document.getElementById('victory-title').textContent = isV ? 'ฝ่ายชาวบ้านชนะ!' : 'ฝ่ายแม่มดชนะ!';
+        document.getElementById('victory-subtitle').textContent = isV ? 'จับแม่มดได้ครบทั้งหมดแล้ว!' : 'แม่มดยึดครองเมืองซาเลมสำเร็จ!';
+        const db = document.getElementById('victory-drink-box');
+        db.classList.toggle('hidden', !gameState.drinkingMode);
+        db.textContent = isV ? '🍻 แม่มดทุกคน... ยกหมดแก้ว!' : '🥃 ชาวบ้านและนายอำเภอ... ยกหมดแก้ว!';
+        document.getElementById('victory-roles-list').innerHTML = gameState.players.map(p => {
+          const roles = p.tryals.map(t => t.role === 'witch' ? '🧙‍♀️แม่มด' : t.role === 'constable' ? '🔨นายอำเภอ' : '🧑‍🌾ชาวบ้าน').join(' • ');
+          return `<div class="flex justify-between bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs">
+            <span class="${p.alive ? 'text-white' : 'text-zinc-500 line-through'} font-bold text-sm">${p.name}</span>
+            <span class="text-amber-300 font-bold text-right">${roles}</span>
+          </div>`;
+        }).join('');
+        document.getElementById('btn-play-again').classList.toggle('hidden', !isHost);
+        return;
+      }
+
+      // Day or Night Game Screen
+      showScreen('screen-game');
+      document.getElementById('game-day').textContent = gameState.day;
+      document.getElementById('deck-count').textContent = gameState.deck.length;
+      document.getElementById('discard-count').textContent = gameState.discard?.length || 0;
+
+      const turnPlayer = gameState.players[gameState.turnIndex];
+      const isMyTurn = gameState.phase === 'day' && !gameState.pendingTrial && turnPlayer && turnPlayer.id === myPeerId && me?.alive;
+
+      if (!isMyTurn) {
+        selectedCardIndices = [];
+      }
+
+      document.getElementById('turn-banner').textContent = gameState.pendingTrial
+        ? `⚖️ รอเปิดการ์ดไต่สวน: ${gameState.players.find(p => p.id === gameState.pendingTrial.targetId)?.name || ''}`
+        : (gameState.phase === 'night'
+          ? '🌙 ช่วงกลางคืน (รอกรรมการ AI)'
+          : (isMyTurn ? '🟢 ตาของคุณแล้ว! เลือกจั่วหรือเลือกการ์ดหลายใบแล้วกดยืนยัน' : `⏳ รอตาของ: ${turnPlayer?.name || '-'}`));
+
+      document.getElementById('btn-host-sim-night').classList.toggle('hidden', !(isHost && gameState.phase === 'day' && !gameState.pendingTrial));
+
+      // Banner + Narration sync
+      const eb = document.getElementById('event-banner');
+      if (gameState.lastBanner) {
+        document.getElementById('event-banner-icon').textContent = gameState.lastBanner.icon;
+        document.getElementById('event-banner-text').textContent = gameState.lastBanner.text;
+        const toneMap = {
+          red: 'border-red-500/50 bg-red-950/40 text-red-200',
+          emerald: 'border-emerald-500/50 bg-emerald-950/40 text-emerald-200',
+          indigo: 'border-indigo-500/50 bg-indigo-950/40 text-indigo-200',
+          amber: 'border-amber-500/50 bg-amber-950/40 text-amber-200',
+        };
+        eb.className = `rounded-2xl p-3 border text-xs leading-relaxed flex items-start gap-2.5 ${toneMap[gameState.lastBanner.tone] || toneMap.amber}`;
+        eb.classList.remove('hidden');
+
+        if (gameState.lastBanner.narrate && gameState.lastBanner.narrate !== lastNarratedBannerText) {
+          lastNarratedBannerText = gameState.lastBanner.narrate;
+          speakThai(gameState.lastBanner.narrate);
+        }
+      } else {
+        eb.classList.add('hidden');
+      }
+
+      // Secret 5 Tryal Cards Drawer
+      if (me) {
+        document.getElementById('my-tryal-cards').innerHTML = me.tryals.map((t, i) => {
+          const info = t.role === 'witch'
+            ? { e: '🧙‍♀️', n: 'แม่มด', c: 'border-red-500 bg-red-950/60 text-red-300' }
+            : t.role === 'constable'
+              ? { e: '🔨', n: 'นายอำเภอ', c: 'border-emerald-500 bg-emerald-950/60 text-emerald-300' }
+              : { e: '🧑‍🌾', n: 'ชาวบ้าน', c: 'border-amber-500 bg-amber-950/50 text-amber-200' };
+          return `<div class="p-1.5 rounded-xl border ${info.c} text-center flex flex-col items-center justify-center ${t.revealed ? 'opacity-40 line-through' : ''}">
+            <span class="text-base">${info.e}</span>
+            <span class="text-[10px] font-bold leading-tight">${info.n}</span>
+            <span class="text-[9px] text-zinc-400">#${i + 1}</span>
+          </div>`;
+        }).join('');
+      }
+
+      // Choose Tryal Modal when target reaches >= 7 accusation points
+      const tryalModal = document.getElementById('modal-choose-tryal');
+      if (gameState.pendingTrial && gameState.pendingTrial.targetId === myPeerId && me) {
+        document.getElementById('choose-tryal-reason').textContent =
+          `${gameState.pendingTrial.reason} — แตะเลือกการ์ดไต่สวนที่คว่ำอยู่ 1 ใบเพื่อเปิด!`;
+        document.getElementById('choose-tryal-slots').innerHTML = me.tryals.map((t, idx) => {
+          if (t.revealed) {
+            return `<div class="h-16 rounded-xl bg-zinc-900/60 border border-zinc-800 flex items-center justify-center text-[10px] text-zinc-600">เปิดแล้ว</div>`;
+          }
+          return `<button onclick="confirmChooseTryal(${idx})" class="h-16 rounded-xl bg-gradient-to-b from-amber-900/60 to-zinc-900 hover:border-red-400 border-2 border-amber-500/60 flex flex-col items-center justify-center active:scale-95 transition">
+            <span class="text-lg">🃏</span>
+            <span class="text-[10px] font-bold text-amber-200">ใบที่ ${idx + 1}</span>
+          </button>`;
+        }).join('');
+        tryalModal.classList.remove('hidden');
+      } else {
+        tryalModal.classList.add('hidden');
+      }
+
+      // Night Panel
+      const np = document.getElementById('night-panel');
+      if (gameState.phase === 'night') {
+        np.classList.remove('hidden'); np.classList.add('flex');
+        const sc = NIGHT_SCRIPTS[gameState.nightStep] || NIGHT_SCRIPTS[0];
+        document.getElementById('night-phase-icon').textContent = sc.icon;
+        document.getElementById('night-phase-title').textContent = sc.title;
+        document.getElementById('night-phase-desc').textContent = sc.desc;
+        document.getElementById('night-host-controls').classList.toggle('hidden', !isHost);
+
+        const na = document.getElementById('night-action-area');
+        const myIsWitch = me?.alive && me.tryals.some(t => t.role === 'witch');
+        const myIsConstable = me?.alive && me.tryals.some(t => t.role === 'constable');
+
+        if (gameState.nightStep === 1 && myIsWitch) {
+          na.classList.remove('hidden'); na.classList.add('flex');
+          document.getElementById('night-action-prompt').textContent = '🧙‍♀️ เลือกเหยื่อที่จะสังหารคืนนี้:';
+          document.getElementById('night-targets-grid').innerHTML = gameState.players.filter(p => p.alive).map(p => {
+            const sel = gameState.nightWitchTarget === p.id;
+            return `<button onclick="sendAction({kind:'NIGHT_WITCH_PICK', targetId:'${p.id}'})" class="py-2.5 px-2 rounded-xl text-xs font-bold border ${sel ? 'border-red-400 bg-red-600 text-white' : 'border-zinc-700 bg-zinc-900 text-zinc-200'}">${sel ? '🎯 ' : ''}${p.name}</button>`;
+          }).join('');
+        } else if (gameState.nightStep === 3 && myIsConstable) {
+          na.classList.remove('hidden'); na.classList.add('flex');
+          document.getElementById('night-action-prompt').textContent = '🔨 เลือกคนที่ต้องการปกป้องด้วยค้อน:';
+          document.getElementById('night-targets-grid').innerHTML = gameState.players.filter(p => p.alive).map(p => {
+            const sel = gameState.nightConstableSave === p.id;
+            return `<button onclick="sendAction({kind:'NIGHT_CONSTABLE_PICK', targetId:'${p.id}'})" class="py-2.5 px-2 rounded-xl text-xs font-bold border ${sel ? 'border-emerald-400 bg-emerald-600 text-white' : 'border-zinc-700 bg-zinc-900 text-zinc-200'}">${sel ? '🛡️ ' : ''}${p.name}</button>`;
+          }).join('');
+        } else {
+          na.classList.add('hidden');
+        }
+      } else {
+        np.classList.add('hidden');
+      }
+
+      // Players List (shows remaining face-down Tryal cards out of 5)
+      document.getElementById('table-players-list').innerHTML = gameState.players.map((p, idx) => {
+        const isTurn = gameState.phase === 'day' && !gameState.pendingTrial && idx === gameState.turnIndex && p.alive;
+        const hiddenLeft = p.tryals.filter(t => !t.revealed).length;
+        const blues = p.blues.map(b => `<span class="text-xs" title="${CARD_DEFS[b].name}">${CARD_DEFS[b].icon}</span>`).join('');
+        return `<div class="rounded-2xl p-3 border ${!p.alive ? 'opacity-45 border-zinc-800 bg-zinc-950' : isTurn ? 'border-amber-400 bg-amber-950/25' : 'border-zinc-800 bg-zinc-900/90'} flex items-center justify-between">
+          <div>
+            <div class="text-sm font-bold ${p.alive ? 'text-white' : 'text-zinc-500 line-through'} flex items-center gap-1.5">
+              ${isTurn ? '▶️ ' : ''}${p.name} ${p.id === myPeerId ? '<span class="text-[10px] text-amber-300">(คุณ)</span>' : ''} ${blues}
+            </div>
+            <div class="text-[11px] text-zinc-400">
+              กล่าวหา: <span class="${p.accusations >= 5 ? 'text-red-400' : 'text-amber-300'} font-bold">${p.accusations}/7</span> •
+              ไต่สวน: <span class="text-emerald-300 font-bold">${hiddenLeft}/${p.tryals.length}</span> •
+              มือ ${p.hand.length}
+            </div>
+          </div>
+          ${!p.alive ? '<span class="text-xs text-zinc-500">💀 ตาย</span>' : (p.skipped ? '<span class="text-xs text-amber-400">⛓️</span>' : '')}
+        </div>`;
+      }).join('');
+
+      // My Hand (Multi-select toggle)
+      const hand = me?.hand || [];
+      document.getElementById('my-hand-count').textContent = hand.length;
+      document.getElementById('btn-draw-cards').disabled = !isMyTurn;
+
+      document.getElementById('my-hand-list').innerHTML = hand.length === 0
+        ? `<div class="w-full flex items-center justify-center text-xs text-zinc-500">ไม่มีการ์ดบนมือ — กด "จั่ว 2 ใบ & จบตา"</div>`
+        : hand.map((c, idx) => {
+          const def = CARD_DEFS[c];
+          const isPicked = selectedCardIndices.includes(idx);
+          const colorCls = def.color === 'red' ? 'card-red' : def.color === 'green' ? 'card-green' : 'card-blue';
+          const pickRing = isPicked ? 'ring-2 ring-amber-300 -translate-y-1 border-amber-300' : '';
+          return `<button ${isMyTurn ? `onclick="toggleSelectCard(${idx})"` : 'disabled'} class="min-w-[106px] max-w-[116px] rounded-2xl p-2.5 border-2 ${colorCls} ${pickRing} flex flex-col items-center justify-between text-center shrink-0 transition active:scale-95 disabled:opacity-60 relative">
+            ${isPicked ? '<span class="absolute top-1 right-1.5 text-[10px] bg-amber-400 text-black font-extrabold px-1.5 rounded-full">✓</span>' : ''}
+            <div class="text-2xl">${def.icon}</div>
+            <div class="text-xs font-extrabold text-white mt-1 leading-tight">${def.name}</div>
+            <div class="text-[10px] text-zinc-200/80 mt-1">${def.points ? '+' + def.points + ' แต้ม' : def.color === 'blue' ? 'ติดตั้ง' : 'แอ็กชัน'}</div>
+          </button>`;
+        }).join('');
+
+      updateMultiSelectBar();
+    }
+
+    function toggleSelectCard(idx) {
+      const pos = selectedCardIndices.indexOf(idx);
+      if (pos >= 0) {
+        selectedCardIndices.splice(pos, 1);
+      } else {
+        selectedCardIndices.push(idx);
+      }
+      renderFromState();
+    }
+
+    function clearSelectedCards() {
+      selectedCardIndices = [];
+      renderFromState();
+    }
+
+    function updateMultiSelectBar() {
+      const bar = document.getElementById('multi-select-bar');
+      const cnt = selectedCardIndices.length;
+      document.getElementById('selected-cards-count').textContent = cnt;
+      document.getElementById('btn-selected-count').textContent = cnt;
+      if (cnt > 0) {
+        bar.classList.remove('hidden');
+        bar.classList.add('flex');
+      } else {
+        bar.classList.add('hidden');
+        bar.classList.remove('flex');
+      }
+    }
+
+    function toggleSecretTryals() {
+      showSecretTryals = !showSecretTryals;
+      document.getElementById('my-tryal-drawer').classList.toggle('hidden', !showSecretTryals);
+    }
+
+    function actionDrawTwo() {
+      selectedCardIndices = [];
+      sendAction({ kind: 'DRAW_TWO' });
+    }
+
+    function openMultiTargetModal() {
+      if (!gameState || selectedCardIndices.length === 0) return;
+      const me = gameState.players.find(p => p.id === myPeerId);
+      const pickedNames = selectedCardIndices.map(i => CARD_DEFS[me.hand[i]]?.name).filter(Boolean);
+      document.getElementById('modal-selected-summary').textContent =
+        `การ์ดที่เลือก (${pickedNames.length} ใบ): ${pickedNames.join(', ')}`;
+
+      document.getElementById('modal-targets-list').innerHTML = gameState.players.filter(p => p.alive).map(p => `
+        <button onclick="confirmMultiPlayCard('${p.id}')" class="py-2.5 px-3 rounded-xl bg-zinc-900 hover:bg-amber-600/30 border border-zinc-700 hover:border-amber-400 text-xs font-bold text-white">
+          ${p.name} ${p.id === myPeerId ? '(ตัวเอง)' : ''}
+        </button>
+      `).join('');
+      document.getElementById('modal-target').classList.remove('hidden');
+    }
+
+    function closeTargetModal() {
+      document.getElementById('modal-target').classList.add('hidden');
+    }
+
+    function confirmMultiPlayCard(targetId) {
+      if (selectedCardIndices.length === 0) return;
+      const indicesToSend = [...selectedCardIndices];
+      selectedCardIndices = [];
+      closeTargetModal();
+      sendAction({ kind: 'PLAY_MULTI_CARDS', cardIndices: indicesToSend, targetId });
+    }
+
+    function confirmChooseTryal(slotIndex) {
+      sendAction({ kind: 'CHOOSE_TRYAL', slotIndex });
+    }
+
+    function openLogModal() {
+      document.getElementById('log-entries').innerHTML = (gameState?.logs || []).map(l => `<div class="border-b border-zinc-800/80 pb-1.5">${l}</div>`).join('');
+      document.getElementById('modal-log').classList.remove('hidden');
+    }
+    function closeLogModal() {
+      document.getElementById('modal-log').classList.add('hidden');
+    }
+  </script>
+</body>
+</html>
